@@ -1,0 +1,25 @@
+# 個人憑證（不可上傳）
+credentials.json
+token.json
+.env
+
+# 使用者資料
+history.json
+prompts.json
+
+# Whisper 模型（太大，由 setup.sh 下載）
+models/*.bin
+
+# 上傳暫存
+uploads/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# macOS
+.DS_Store
+
+# Log
+app.log

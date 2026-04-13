@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>影片轉重點摘要</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f0f2f5; min-height: 100vh; color: #1a1a2e; }
+    header { background: linear-gradient(135deg, #1a1a2e, #16213e); color: white; padding: 1.2rem 1.5rem; text-align: center; }
+    header h1 { font-size: clamp(1.2rem, 4vw, 1.8rem); font-weight: 700; }
+    header p { font-size: 0.82rem; opacity: 0.6; margin-top: 0.3rem; }
+    main { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem; display: flex; flex-direction: column; gap: 1.2rem; }
+
+    .card { background: white; border-radius: 16px; padding: 1.5rem; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
+    .card h2 { font-size: 0.78rem; font-weight: 700; color: #888; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 1rem; }
+
+    /* Mode tabs */
+    .mode-toggle { display: flex; background: #f0f2f5; border-radius: 10px; padding: 4px; gap: 4px; margin-bottom: 1.2rem; }
+    .mode-btn { flex: 1; padding: 0.6rem; border: none; background: transparent; border-radius: 7px; font-size: 0.88rem; font-weight: 600; color: #888; cursor: pointer; transition: all 0.2s; }
+    .mode-btn.active { background: white; color: #4f46e5; box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+    .mode-panel { display: none; }
+    .mode-panel.active { display: block; }
+
+    .source-toggle { display: flex; background: #f0f2f5; border-radius: 10px; padding: 4px; gap: 4px; margin-bottom: 1.2rem; }
+    .source-btn { flex: 1; padding: 0.6rem; border: none; background: transparent; border-radius: 7px; font-size: 0.88rem; font-weight: 600; color: #888; cursor: pointer; transition: all 0.2s; }
+    .source-btn.active { background: white; color: #4f46e5; box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+    .source-panel { display: none; }
+    .source-panel.active { display: block; }
+
+    /* Batch */
+    #batch-urls { width: 100%; min-height: 130px; padding: 0.8rem 1rem; border: 1.5px solid #e0e0e0; border-radius: 10px; font-size: 0.88rem; resize: vertical; outline: none; line-height: 1.7; transition: border-color 0.2s; }
+    #batch-urls:focus { border-color: #4f46e5; }
+    .batch-queue { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.5rem; }
+    .batch-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border-radius: 10px; background: #f8f9ff; font-size: 0.85rem; border: 1.5px solid transparent; }
+    .batch-item.queued { border-color: #e0e0e0; color: #888; }
+    .batch-item.running { border-color: #4f46e5; background: #eef0ff; }
+    .batch-item.done { border-color: #d1fae5; background: #f0fdf4; }
+    .batch-item.error { border-color: #fca5a5; background: #fff0f0; }
+    .batch-status-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .queued .batch-status-dot { background: #d1d5db; }
+    .running .batch-status-dot { background: #4f46e5; animation: pulse 1s infinite; }
+    .done .batch-status-dot { background: #10b981; }
+    .error .batch-status-dot { background: #ef4444; }
+    .batch-item-info { flex: 1; min-width: 0; }
+    .batch-item-title { font-weight: 600; color: #1a1a2e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .batch-item-msg { font-size: 0.78rem; color: #888; margin-top: 0.1rem; }
+    .batch-item-link { font-size: 0.8rem; font-weight: 600; color: #4f46e5; text-decoration: none; white-space: nowrap; }
+    .batch-item-link:hover { text-decoration: underline; }
+
+    .yt-input-wrap { display: flex; gap: 0.5rem; align-items: center; }
+    .yt-input-wrap input { flex: 1; padding: 0.7rem 1rem; border: 1.5px solid #e0e0e0; border-radius: 10px; font-size: 0.95rem; outline: none; transition: border-color 0.2s; }
+    .yt-input-wrap input:focus { border-color: #4f46e5; }
+
+    #drop-zone { border: 2.5px dashed #c7d2fe; border-radius: 14px; padding: 2rem 1.5rem; text-align: center; cursor: pointer; transition: all 0.2s; background: #f8f9ff; }
+    #drop-zone:hover, #drop-zone.drag-over { border-color: #4f46e5; background: #eef0ff; }
+    #drop-zone .icon { font-size: 2.4rem; margin-bottom: 0.6rem; }
+    #drop-zone p { color: #555; font-size: 0.9rem; }
+    #drop-zone small { color: #aaa; font-size: 0.75rem; display: block; margin-top: 0.35rem; }
+    #file-input { display: none; }
+    #file-name { margin-top: 0.7rem; font-size: 0.82rem; color: #4f46e5; font-weight: 600; text-align: center; min-height: 1.1em; }
+
+    .settings-row { display: flex; flex-wrap: wrap; gap: 1rem; }
+    .setting-group { display: flex; flex-direction: column; gap: 0.35rem; flex: 1; min-width: 150px; }
+    .setting-group label { font-size: 0.78rem; font-weight: 600; color: #666; }
+    .setting-group select, .setting-group input { padding: 0.55rem 0.75rem; border: 1.5px solid #e0e0e0; border-radius: 8px; font-size: 0.88rem; background: #fafafa; outline: none; transition: border-color 0.2s; width: 100%; }
+    .setting-group select:focus, .setting-group input:focus { border-color: #4f46e5; background: white; }
+    .setting-group input[type="password"] { font-family: monospace; }
+
+    #submit-btn { width: 100%; padding: 0.95rem; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: white; border: none; border-radius: 12px; font-size: 1rem; font-weight: 700; cursor: pointer; transition: opacity 0.2s, transform 0.1s; margin-top: 1rem; }
+    #submit-btn:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
+    #submit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Progress */
+    #progress-section { display: none; }
+    .progress-steps { display: flex; flex-direction: column; gap: 0.5rem; }
+    .step { display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 1rem; border-radius: 10px; background: #f8f9ff; font-size: 0.88rem; }
+    .step .dot { width: 10px; height: 10px; border-radius: 50%; background: #d1d5db; flex-shrink: 0; }
+    .step.active .dot { background: #4f46e5; animation: pulse 1s infinite; }
+    .step.done .dot { background: #10b981; }
+    .step.active { background: #eef0ff; font-weight: 600; color: #4f46e5; }
+    .step.done { color: #555; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    .progress-log { margin-top: 0.8rem; background: #f8f9ff; border-radius: 10px; padding: 0.8rem 1rem; font-size: 0.78rem; color: #666; font-family: monospace; max-height: 120px; overflow-y: auto; }
+    .progress-log div { padding: 0.1rem 0; }
+
+    /* Error */
+    #error-box { display: none; background: #fff0f0; border: 1.5px solid #fca5a5; border-radius: 12px; padding: 1rem 1.2rem; color: #b91c1c; font-size: 0.9rem; }
+
+    /* Results */
+    #results-section { display: none; }
+    .info-bar { background: #f8f9ff; border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 1.2rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; }
+    .info-item label { font-size: 0.72rem; font-weight: 700; color: #888; text-transform: uppercase; letter-spacing: 0.06em; display: block; margin-bottom: 0.2rem; }
+    .info-item span { font-size: 0.9rem; font-weight: 600; color: #1a1a2e; }
+
+    .section-block { margin-bottom: 1.4rem; }
+    .section-block h3 { font-size: 0.82rem; font-weight: 700; color: #4f46e5; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.6rem; }
+    .section-content { background: #f8f9ff; border-radius: 10px; padding: 1rem 1.2rem; font-size: 0.9rem; line-height: 1.8; color: #2d2d2d; white-space: pre-wrap; word-break: break-word; }
+    .section-content.transcript { max-height: 320px; overflow-y: auto; font-size: 0.85rem; color: #555; }
+
+    .bullet-list { list-style: none; background: #f8f9ff; border-radius: 10px; padding: 0.8rem 1.2rem; }
+    .bullet-list li { padding: 0.45rem 0; font-size: 0.9rem; line-height: 1.6; color: #2d2d2d; border-bottom: 1px solid #eef; display: flex; gap: 0.6rem; }
+    .bullet-list li:last-child { border-bottom: none; }
+    .bullet-list li::before { content: '▸'; color: #4f46e5; font-size: 0.8rem; flex-shrink: 0; margin-top: 0.15rem; }
+
+    .download-bar { display: flex; gap: 0.8rem; flex-wrap: wrap; padding-top: 1rem; border-top: 1.5px solid #f0f0f0; margin-top: 0.5rem; }
+    .dl-btn { display: flex; align-items: center; gap: 0.5rem; padding: 0.65rem 1.2rem; border-radius: 10px; font-size: 0.88rem; font-weight: 700; cursor: pointer; border: none; transition: all 0.2s; }
+    .dl-btn.primary { background: linear-gradient(135deg, #4f46e5, #7c3aed); color: white; }
+    .dl-btn.primary:hover { opacity: 0.88; transform: translateY(-1px); }
+    .dl-btn.secondary { background: #f0f2f5; color: #444; border: 1.5px solid #e0e0e0; }
+    .dl-btn.secondary:hover { background: #e8eaee; }
+    .dl-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    @media (max-width: 480px) {
+      .card { padding: 1.1rem 0.9rem; }
+      #drop-zone { padding: 1.5rem 1rem; }
+      .info-bar { grid-template-columns: 1fr 1fr; }
+    }
+
+    /* 自訂提示詞 */
+    .prompt-section { margin-top:1rem; border-top:1.5px solid #f0f0f0; padding-top:1rem; }
+    .prompt-section label { font-size:0.78rem; font-weight:700; color:#666; display:block; margin-bottom:0.4rem; }
+    #custom-prompt { width:100%; min-height:70px; padding:0.65rem 0.9rem; border:1.5px solid #e0e0e0; border-radius:10px; font-size:0.88rem; resize:vertical; outline:none; transition:border-color 0.2s; font-family:inherit; line-height:1.6; }
+    #custom-prompt:focus { border-color:#4f46e5; }
+    .prompt-bar { display:flex; gap:0.5rem; margin-top:0.5rem; flex-wrap:wrap; align-items:center; }
+    .prompt-bar select { flex:1; min-width:150px; padding:0.45rem 0.7rem; border:1.5px solid #e0e0e0; border-radius:8px; font-size:0.83rem; background:#fafafa; outline:none; }
+    .prompt-bar button { padding:0.45rem 0.9rem; border-radius:8px; border:none; font-size:0.82rem; font-weight:700; cursor:pointer; }
+    .btn-save-prompt { background:#e0e7ff; color:#4f46e5; }
+    .btn-del-prompt { background:#fee2e2; color:#ef4444; }
+
+    /* 標籤 */
+    .tag { display:inline-flex; align-items:center; gap:0.25rem; padding:0.2rem 0.55rem; border-radius:20px; font-size:0.72rem; font-weight:700; background:#e0e7ff; color:#4f46e5; margin:0.15rem; cursor:default; }
+    .tag .tag-del { cursor:pointer; opacity:0.6; font-size:0.65rem; }
+    .tag .tag-del:hover { opacity:1; }
+    .tag-input-wrap { display:flex; gap:0.4rem; margin-top:0.4rem; }
+    .tag-input-wrap input { flex:1; padding:0.3rem 0.6rem; border:1.5px solid #e0e0e0; border-radius:8px; font-size:0.8rem; outline:none; }
+    .tag-input-wrap input:focus { border-color:#4f46e5; }
+    .tag-input-wrap button { padding:0.3rem 0.7rem; background:#4f46e5; color:white; border:none; border-radius:8px; font-size:0.8rem; cursor:pointer; }
+    .tag-preset { font-size:0.75rem; color:#888; margin-top:0.3rem; }
+    .tag-preset span { cursor:pointer; color:#4f46e5; margin-right:0.4rem; }
+    .tag-preset span:hover { text-decoration:underline; }
+
+    /* 歷史搜尋 */
+    #history-search { width:100%; padding:0.55rem 0.9rem; border:1.5px solid #e0e0e0; border-radius:10px; font-size:0.85rem; outline:none; margin-bottom:0.7rem; transition:border-color 0.2s; }
+    #history-search:focus { border-color:#4f46e5; }
+
+    /* 匯入 */
+    .import-row { display:flex; gap:0.5rem; flex-wrap:wrap; }
+    .import-row input { flex:1; min-width:200px; padding:0.6rem 0.9rem; border:1.5px solid #e0e0e0; border-radius:10px; font-size:0.88rem; outline:none; transition:border-color 0.2s; }
+    .import-row input:focus { border-color:#4f46e5; }
+    .import-row select { padding:0.6rem 0.7rem; border:1.5px solid #e0e0e0; border-radius:10px; font-size:0.85rem; background:#fafafa; outline:none; }
+    .import-row button { padding:0.6rem 1.2rem; background:linear-gradient(135deg,#4f46e5,#7c3aed); color:white; border:none; border-radius:10px; font-size:0.88rem; font-weight:700; cursor:pointer; white-space:nowrap; }
+    .import-row button:disabled { opacity:0.5; cursor:not-allowed; }
+    #import-preview { margin-top:1rem; }
+    .import-item { display:flex; align-items:center; gap:0.7rem; padding:0.55rem 0.8rem; border-radius:8px; background:#f8f9ff; margin-bottom:0.4rem; font-size:0.85rem; }
+    .import-item label { flex:1; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .import-item small { color:#aaa; font-size:0.75rem; flex-shrink:0; }
+    .import-actions { display:flex; gap:0.6rem; margin-top:0.8rem; flex-wrap:wrap; }
+    .import-actions button { padding:0.5rem 1rem; border-radius:8px; border:none; font-size:0.85rem; font-weight:700; cursor:pointer; }
+    .import-actions .btn-all { background:#f0f2f5; color:#444; }
+    .import-actions .btn-add { background:linear-gradient(135deg,#4f46e5,#7c3aed); color:white; }
+
+    /* 歷史紀錄 */
+    .history-toggle { display:flex; align-items:center; justify-content:space-between; cursor:pointer; user-select:none; }
+    .history-toggle span { font-size:0.78rem; font-weight:700; color:#888; text-transform:uppercase; letter-spacing:0.08em; }
+    .history-toggle .arrow { font-size:0.75rem; color:#aaa; transition:transform 0.2s; }
+    .history-toggle.open .arrow { transform:rotate(180deg); }
+    #history-list { margin-top:1rem; display:flex; flex-direction:column; gap:0.5rem; }
+    .history-item { display:flex; align-items:center; gap:0.75rem; padding:0.75rem 1rem; border-radius:10px; background:#f8f9ff; border:1.5px solid transparent; cursor:pointer; transition:all 0.15s; }
+    .history-item:hover { border-color:#4f46e5; background:#eef0ff; }
+    .history-item-info { flex:1; min-width:0; }
+    .history-item-title { font-size:0.88rem; font-weight:600; color:#1a1a2e; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .history-item-meta { font-size:0.75rem; color:#888; margin-top:0.15rem; }
+    .history-item-del { background:none; border:none; color:#ccc; cursor:pointer; font-size:1rem; padding:0.2rem 0.4rem; border-radius:6px; flex-shrink:0; }
+    .history-item-del:hover { color:#ef4444; background:#fff0f0; }
+    #history-empty { font-size:0.85rem; color:#aaa; text-align:center; padding:1rem 0; }
+
+    /* 逐字稿切換 */
+    .transcript-tabs { display:flex; gap:0.5rem; margin-bottom:0.6rem; }
+    .ts-tab { padding:0.3rem 0.8rem; border-radius:6px; border:1.5px solid #e0e0e0; background:#fafafa; font-size:0.8rem; font-weight:600; color:#888; cursor:pointer; transition:all 0.15s; }
+    .ts-tab.active { border-color:#4f46e5; background:#eef0ff; color:#4f46e5; }
+
+    /* 列印樣式 */
+    @media print {
+      header, .card:not(#results-section), #progress-section, #error-box, #batch-list-section, .download-bar, .transcript-tabs { display:none !important; }
+      body { background:white; }
+      #results-section { display:block !important; box-shadow:none; }
+      .section-content.transcript { max-height:none; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <h1>🎬 影片轉重點摘要</h1>
+  <p>Whisper + Google Gemini AI</p>
+  <div style="display:flex;justify-content:center;gap:1rem;flex-wrap:wrap;margin-top:0.8rem;">
+    <div style="background:rgba(255,255,255,0.1);border-radius:8px;padding:0.4rem 0.9rem;font-size:0.78rem;">
+      🎙️ 轉錄：Whisper large-v3-turbo &nbsp;·&nbsp; <span style="color:#6ee7b7;font-weight:700;">本地運算 免費</span>
+    </div>
+    <div style="background:rgba(255,255,255,0.1);border-radius:8px;padding:0.4rem 0.9rem;font-size:0.78rem;" id="ai-model-badge">
+      ✨ AI 摘要：Gemini 2.5 Pro（CLI）&nbsp;·&nbsp; <span style="color:#6ee7b7;font-weight:700;">每天 1000 次 免費</span>
+    </div>
+  </div>
+</header>
+<main>
+
+  <div class="card" id="history-card">
+    <div class="history-toggle" id="history-toggle">
+      <span>歷史紀錄</span>
+      <span class="arrow">▼</span>
+    </div>
+    <div id="history-body" style="display:none">
+      <input type="text" id="history-search" placeholder="搜尋標題、主題或標籤..." oninput="searchHistory(this.value)" style="margin-top:0.8rem" />
+      <div id="history-list"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>處理模式</h2>
+    <div class="mode-toggle">
+      <button class="mode-btn active" data-mode="single">單一影片</button>
+      <button class="mode-btn" data-mode="batch">批次排隊</button>
+    </div>
+
+    <!-- 單一模式 -->
+    <div class="mode-panel active" id="mode-single">
+      <div class="source-toggle">
+        <button class="source-btn active" data-source="youtube">▶ YouTube 網址</button>
+        <button class="source-btn" data-source="file">📂 上傳音訊 / 影片</button>
+      </div>
+      <div class="source-panel active" id="panel-youtube">
+        <div class="yt-input-wrap">
+          <span style="font-size:1.5rem;flex-shrink:0">▶️</span>
+          <input type="url" id="youtube-url" placeholder="https://www.youtube.com/watch?v=..." />
+        </div>
+      </div>
+      <div class="source-panel" id="panel-file">
+        <div id="drop-zone">
+          <div class="icon">📂</div>
+          <p>拖曳檔案到這裡，或點擊選擇</p>
+          <small>MP4、MOV、MP3、WAV、M4A、WEBM 等（最大 500MB）</small>
+        </div>
+        <input type="file" id="file-input" accept=".mp3,.mp4,.wav,.m4a,.mov,.avi,.webm,.ogg,.flac" />
+        <div id="file-name"></div>
+      </div>
+    </div>
+
+    <!-- 批次模式 -->
+    <div class="mode-panel" id="mode-batch">
+      <p style="font-size:0.85rem;color:#666;margin-bottom:0.7rem">每行貼上一個 YouTube 網址，依序自動處理</p>
+      <textarea id="batch-urls" placeholder="https://www.youtube.com/watch?v=xxxxx&#10;https://www.youtube.com/watch?v=yyyyy&#10;https://www.youtube.com/watch?v=zzzzz"></textarea>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>從播放清單或 Podcast RSS 匯入</h2>
+    <div class="import-row">
+      <input type="url" id="import-url" placeholder="YouTube 播放清單網址 或 Podcast RSS Feed URL" />
+      <select id="rss-limit">
+        <option value="5">最新 5 集</option>
+        <option value="10" selected>最新 10 集</option>
+        <option value="20">最新 20 集</option>
+        <option value="50">最新 50 集</option>
+      </select>
+      <button id="expand-btn" onclick="expandImport()">展開</button>
+    </div>
+    <div id="import-error" style="display:none;color:#b91c1c;font-size:0.85rem;margin-top:0.6rem;"></div>
+    <div id="import-preview" style="display:none">
+      <div style="font-size:0.78rem;color:#888;margin:0.8rem 0 0.4rem">找到 <span id="import-count">0</span> 個項目，勾選後加入批次處理：</div>
+      <div id="import-list"></div>
+      <div class="import-actions">
+        <button class="btn-all" onclick="toggleSelectAll()">全選 / 取消全選</button>
+        <button class="btn-add" onclick="addImportToBatch()">加入批次處理</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>設定</h2>
+    <div class="settings-row">
+      <div class="setting-group">
+        <label>Whisper 模型</label>
+        <select id="whisper-model">
+          <option value="tiny">Tiny（最快）</option>
+          <option value="base">Base</option>
+          <option value="small">Small</option>
+          <option value="medium">Medium</option>
+          <option value="large-v3">Large v3</option>
+          <option value="large-v3-turbo" selected>Large v3 Turbo（推薦）</option>
+        </select>
+      </div>
+      <div class="setting-group">
+        <label>語言</label>
+        <select id="language">
+          <option value="zh" selected>中文（推薦）</option>
+          <option value="auto">自動偵測</option>
+          <option value="en">English</option>
+          <option value="ja">日文</option>
+          <option value="ko">韓文</option>
+        </select>
+      </div>
+      <div class="setting-group">
+        <label>摘要輸出語言</label>
+        <select id="output-lang">
+          <option value="繁體中文" selected>繁體中文</option>
+          <option value="English">English</option>
+          <option value="日本語">日本語</option>
+          <option value="한국어">한국어</option>
+          <option value="簡體中文">簡體中文</option>
+        </select>
+      </div>
+      <div class="setting-group">
+        <label>Gemini API Key</label>
+        <input type="password" id="gemini-key" placeholder="已從設定檔讀取（可覆寫）" />
+      </div>
+    </div>
+
+    <div class="prompt-section">
+      <label>自訂摘要提示詞 <span style="font-weight:400;color:#aaa">（空白則使用預設方式）</span></label>
+      <textarea id="custom-prompt" placeholder="例如：請專注在技術細節和數據，並用條列式整理每個重點步驟..."></textarea>
+      <div class="prompt-bar">
+        <select id="saved-prompts" onchange="applyPrompt()">
+          <option value="">── 載入已儲存的提示詞 ──</option>
+        </select>
+        <button class="btn-save-prompt" onclick="savePrompt()">💾 儲存</button>
+        <button class="btn-del-prompt" onclick="deletePrompt()">🗑️ 刪除</button>
+      </div>
+    </div>
+
+    <button id="submit-btn" disabled>開始轉錄與分析</button>
+  </div>
+
+  <!-- Progress -->
+  <div class="card" id="progress-section">
+    <h2>處理進度</h2>
+    <div class="progress-steps">
+      <div class="step" id="step-download"><span class="dot"></span><span class="label">下載 YouTube 音訊</span></div>
+      <div class="step" id="step-convert"><span class="dot"></span><span class="label">轉換音訊格式</span></div>
+      <div class="step" id="step-transcribe"><span class="dot"></span><span class="label">Whisper 語音轉文字</span></div>
+      <div class="step" id="step-summarize"><span class="dot"></span><span class="label">Gemini AI 分析摘要</span></div>
+      <div class="step" id="step-upload"><span class="dot"></span><span class="label">上傳到 Google Drive</span></div>
+      <div class="step" id="step-done"><span class="dot"></span><span class="label">完成</span></div>
+    </div>
+    <div class="progress-log" id="progress-log"></div>
+  </div>
+
+  <div id="error-box"></div>
+
+  <!-- 批次排隊清單 -->
+  <div class="card" id="batch-list-section" style="display:none">
+    <h2>批次處理清單</h2>
+    <div class="batch-queue" id="batch-queue"></div>
+  </div>
+
+  <div class="card" id="results-section">
+    <div class="info-bar">
+      <div class="info-item"><label>影片名稱</label><span id="info-title">—</span></div>
+      <div class="info-item"><label>發布時間</label><span id="info-upload-date">—</span></div>
+      <div class="info-item"><label>處理時間</label><span id="info-processing-time">—</span></div>
+      <div class="info-item"><label>偵測語言</label><span id="info-lang">—</span></div>
+    </div>
+
+    <div class="section-block">
+      <h3>🎯 影片主題</h3>
+      <div class="section-content" id="sec-topic">—</div>
+    </div>
+    <div class="section-block">
+      <h3>📋 影片重點摘要</h3>
+      <div class="section-content" id="sec-summary">—</div>
+    </div>
+    <div class="section-block">
+      <h3>🔑 關鍵資訊</h3>
+      <ul class="bullet-list" id="sec-key-info"></ul>
+    </div>
+    <div class="section-block">
+      <h3>✅ 結論與行動建議</h3>
+      <ul class="bullet-list" id="sec-conclusion"></ul>
+    </div>
+    <div class="section-block">
+      <h3>📝 完整逐字稿</h3>
+      <div class="transcript-tabs">
+        <button class="ts-tab active" onclick="switchTranscript('clean')">純文字</button>
+        <button class="ts-tab" onclick="switchTranscript('timestamped')">帶時間戳</button>
+      </div>
+      <div class="section-content transcript" id="sec-transcript">—</div>
+    </div>
+
+    <div class="download-bar">
+      <a id="gdrive-btn" class="dl-btn primary" href="#" target="_blank" style="display:none;text-decoration:none">☁️ 在 Google Drive 開啟</a>
+      <button class="dl-btn primary" id="dl-doc-btn" onclick="downloadDoc()">📄 下載 .docx</button>
+      <button class="dl-btn secondary" onclick="exportPDF()">🖨️ 匯出 PDF</button>
+      <button class="dl-btn secondary" id="dl-srt-btn" onclick="downloadSRT()" style="display:none">📝 下載 .srt 字幕</button>
+      <button class="dl-btn secondary" onclick="copyMarkdown()">📋 複製 Markdown</button>
+    </div>
+  </div>
+
+</main>
+<script>
+  // 載入模型設定
+  fetch('/config').then(r => r.json()).then(cfg => {
+    const badge = document.getElementById('ai-model-badge');
+    if (badge) {
+      badge.innerHTML = `✨ AI 摘要：${cfg.ai_model} &nbsp;·&nbsp; <span style="color:#6ee7b7;font-weight:700;">${cfg.ai_cost}</span>`;
+    }
+  });
+
+  let resultData = null;
+  let currentTranscriptMode = 'clean';
+  let currentSource = 'youtube';
+  let currentMode = 'single';
+  let pollInterval = null;
+  let batchPolls = {};
+
+  // mode toggle
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentMode = btn.dataset.mode;
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.mode-panel').forEach(p => p.classList.toggle('active', p.id === 'mode-' + currentMode));
+      updateSubmitState();
+    });
+  });
+
+  // source toggle
+  document.querySelectorAll('.source-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentSource = btn.dataset.source;
+      document.querySelectorAll('.source-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.source-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + currentSource));
+      updateSubmitState();
+    });
+  });
+
+  // file upload
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  let selectedFile = null;
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); });
+  fileInput.addEventListener('change', () => { if (fileInput.files[0]) setFile(fileInput.files[0]); });
+  function setFile(f) { selectedFile = f; document.getElementById('file-name').textContent = `已選擇：${f.name}（${(f.size/1024/1024).toFixed(1)} MB）`; updateSubmitState(); }
+  document.getElementById('youtube-url').addEventListener('input', updateSubmitState);
+  document.getElementById('batch-urls').addEventListener('input', updateSubmitState);
+
+  function updateSubmitState() {
+    const btn = document.getElementById('submit-btn');
+    if (currentMode === 'batch') {
+      const urls = document.getElementById('batch-urls').value.trim().split('\n').filter(l => l.trim());
+      btn.disabled = urls.length === 0;
+      btn.textContent = urls.length > 0 ? `開始批次處理（${urls.length} 部影片）` : '開始批次處理';
+    } else {
+      btn.textContent = '開始轉錄與分析';
+      btn.disabled = currentSource === 'youtube'
+        ? !document.getElementById('youtube-url').value.trim()
+        : !selectedFile;
+    }
+  }
+
+  // step mapping
+  const stepOrder = ['download', 'convert', 'transcribe', 'summarize', 'upload', 'done'];
+  function updateSteps(currentStep) {
+    // hide download step if uploading file
+    document.getElementById('step-download').style.display =
+      currentSource === 'file' ? 'none' : 'flex';
+
+    stepOrder.forEach(s => {
+      const el = document.getElementById('step-' + s);
+      if (!el) return;
+      el.classList.remove('active', 'done');
+      const idx = stepOrder.indexOf(s);
+      const curIdx = stepOrder.indexOf(currentStep);
+      if (idx < curIdx) el.classList.add('done');
+      else if (idx === curIdx) el.classList.add('active');
+    });
+  }
+
+  function addLog(msg) {
+    const log = document.getElementById('progress-log');
+    const div = document.createElement('div');
+    div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  // submit
+  document.getElementById('submit-btn').addEventListener('click', async () => {
+    const geminiKey = document.getElementById('gemini-key').value.trim();
+    const language = document.getElementById('language').value;
+    const whisperModel = document.getElementById('whisper-model').value;
+    const customPrompt = document.getElementById('custom-prompt').value.trim();
+    const outputLang = document.getElementById('output-lang').value;
+
+    requestNotificationPermission();
+    document.getElementById('error-box').style.display = 'none';
+    document.getElementById('submit-btn').disabled = true;
+
+    if (currentMode === 'batch') {
+      await startBatch(geminiKey, language, whisperModel, customPrompt, outputLang);
+    } else {
+      await startSingle(geminiKey, language, whisperModel, customPrompt, outputLang);
+    }
+  });
+
+  async function startSingle(geminiKey, language, whisperModel, customPrompt, outputLang) {
+    document.getElementById('results-section').style.display = 'none';
+    document.getElementById('progress-section').style.display = 'block';
+    document.getElementById('progress-log').innerHTML = '';
+    resultData = null;
+    updateSteps('download');
+
+    const formData = new FormData();
+    formData.append('language', language);
+    formData.append('whisper_model', whisperModel);
+    formData.append('output_lang', outputLang);
+    if (geminiKey) formData.append('gemini_key', geminiKey);
+    if (customPrompt) formData.append('custom_prompt', customPrompt);
+
+    if (currentSource === 'youtube') {
+      formData.append('youtube_url', document.getElementById('youtube-url').value.trim());
+    } else {
+      formData.append('file', selectedFile);
+    }
+
+    try {
+      const res = await fetch('/transcribe', { method: 'POST', body: formData });
+      const { task_id, error } = await res.json();
+      if (error) { showError(error); updateSubmitState(); return; }
+      pollInterval = setInterval(() => pollStatus(task_id), 2000);
+    } catch (e) {
+      showError('發生錯誤：' + e.message);
+      updateSubmitState();
+    }
+  }
+
+  async function startBatch(geminiKey, language, whisperModel, customPrompt, outputLang) {
+    const urls = document.getElementById('batch-urls').value.trim().split('\n').filter(l => l.trim());
+    document.getElementById('batch-list-section').style.display = 'block';
+
+    try {
+      const res = await fetch('/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls, language, whisper_model: whisperModel, gemini_key: geminiKey, custom_prompt: customPrompt, output_lang: outputLang })
+      });
+      const { task_ids, error } = await res.json();
+      if (error) { showError(error); updateSubmitState(); return; }
+
+      // 建立清單項目
+      const queue = document.getElementById('batch-queue');
+      queue.innerHTML = '';
+      task_ids.forEach((task_id, i) => {
+        const el = document.createElement('div');
+        el.className = 'batch-item queued';
+        el.id = 'batch-item-' + task_id;
+        el.innerHTML = `
+          <div class="batch-status-dot"></div>
+          <div class="batch-item-info">
+            <div class="batch-item-title">影片 ${i+1}：${urls[i]}</div>
+            <div class="batch-item-msg">排隊等待中...</div>
+          </div>`;
+        queue.appendChild(el);
+
+        // 開始輪詢每個任務
+        batchPolls[task_id] = setInterval(() => pollBatchItem(task_id, urls[i]), 3000);
+      });
+    } catch (e) {
+      showError('批次提交失敗：' + e.message);
+      updateSubmitState();
+    }
+  }
+
+  async function pollBatchItem(task_id, url) {
+    try {
+      const res = await fetch(`/status/${task_id}`);
+      const data = await res.json();
+      const el = document.getElementById('batch-item-' + task_id);
+      if (!el) return;
+
+      const titleEl = el.querySelector('.batch-item-title');
+      const msgEl = el.querySelector('.batch-item-msg');
+
+      if (data.result && data.result.title) {
+        titleEl.textContent = data.result.title;
+      }
+      msgEl.textContent = data.message || '';
+
+      if (data.status === 'done') {
+        clearInterval(batchPolls[task_id]);
+        el.className = 'batch-item done';
+        msgEl.textContent = `完成｜處理時間：${data.result.processing_time}`;
+        if (data.result.gdrive_link) {
+          const link = document.createElement('a');
+          link.className = 'batch-item-link';
+          link.href = data.result.gdrive_link;
+          link.target = '_blank';
+          link.textContent = '☁️ 開啟';
+          el.appendChild(link);
+        }
+        // 檢查是否全部完成
+        const allDone = Object.keys(batchPolls).every(id => !batchPolls[id] || tasks_done.has(id));
+        if (Object.values(batchPolls).every(v => !v)) updateSubmitState();
+        tasks_done.add(task_id);
+      } else if (data.status === 'error') {
+        clearInterval(batchPolls[task_id]);
+        el.className = 'batch-item error';
+        msgEl.textContent = `失敗：${data.error}`;
+        tasks_done.add(task_id);
+      } else if (data.status === 'running') {
+        el.className = 'batch-item running';
+      }
+    } catch (e) { /* ignore */ }
+  }
+  const tasks_done = new Set();
+
+  async function pollStatus(task_id) {
+    try {
+      const res = await fetch(`/status/${task_id}`);
+      const data = await res.json();
+
+      updateSteps(data.step);
+      if (data.message) addLog(data.message);
+
+      if (data.status === 'done') {
+        clearInterval(pollInterval);
+        document.getElementById('progress-section').style.display = 'none';
+        resultData = data.result;
+        renderResults(data.result);
+        sendNotification(data.result.title || '影片處理完成');
+        document.getElementById('results-section').style.display = 'block';
+        document.getElementById('results-section').scrollIntoView({ behavior: 'smooth' });
+        updateSubmitState();
+      } else if (data.status === 'error') {
+        clearInterval(pollInterval);
+        document.getElementById('progress-section').style.display = 'none';
+        showError(data.error);
+        updateSubmitState();
+      }
+    } catch (e) {
+      clearInterval(pollInterval);
+      showError('輪詢失敗：' + e.message);
+      updateSubmitState();
+    }
+  }
+
+  function renderResults(data) {
+    const a = data.analysis || {};
+    document.getElementById('info-title').textContent = data.title || '—';
+    document.getElementById('info-upload-date').textContent = data.upload_date || '—';
+    document.getElementById('info-processing-time').textContent = data.processing_time || '—';
+    document.getElementById('info-lang').textContent = data.detected_language || '—';
+    document.getElementById('sec-topic').textContent = a.topic || '（未分析）';
+    document.getElementById('sec-summary').textContent = a.summary || '（未分析）';
+    document.getElementById('sec-transcript').textContent = data.transcript || '—';
+    renderBulletList('sec-key-info', a.key_info);
+    renderBulletList('sec-conclusion', a.conclusion);
+    currentTranscriptMode = 'clean';
+    document.querySelectorAll('.ts-tab').forEach((t, i) => t.classList.toggle('active', i === 0));
+    document.getElementById('dl-srt-btn').style.display = data.transcript_timestamped ? 'flex' : 'none';
+
+    const gdriveBtn = document.getElementById('gdrive-btn');
+    if (data.gdrive_link) {
+      gdriveBtn.href = data.gdrive_link;
+      gdriveBtn.style.display = 'flex';
+    } else {
+      gdriveBtn.style.display = 'none';
+    }
+  }
+
+  function switchTranscript(mode) {
+    if (!resultData) return;
+    currentTranscriptMode = mode;
+    document.querySelectorAll('.ts-tab').forEach(t => t.classList.toggle('active', t.textContent.includes(mode === 'clean' ? '純文字' : '時間')));
+    document.getElementById('sec-transcript').textContent =
+      mode === 'timestamped' ? (resultData.transcript_timestamped || resultData.transcript || '—') : (resultData.transcript || '—');
+  }
+
+  function renderBulletList(id, items) {
+    const ul = document.getElementById(id);
+    ul.innerHTML = '';
+    (items || []).forEach(item => {
+      const li = document.createElement('li');
+      li.textContent = item;
+      ul.appendChild(li);
+    });
+    if (!ul.children.length) ul.innerHTML = '<li>（未分析）</li>';
+  }
+
+  async function downloadDoc() {
+    if (!resultData) return;
+    const btn = document.getElementById('dl-doc-btn');
+    btn.disabled = true; btn.textContent = '⏳ 產生文件中...';
+    try {
+      const res = await fetch('/download-doc', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(resultData)
+      });
+      if (!res.ok) { const e = await res.json(); alert('錯誤：' + e.error); return; }
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (resultData.title || '影片摘要').slice(0, 40) + '_摘要.docx';
+      a.click();
+    } catch (e) { alert('下載失敗：' + e.message); }
+    finally { btn.disabled = false; btn.textContent = '📄 下載 Google Doc (.docx)'; }
+  }
+
+  async function exportPDF() {
+    if (!resultData) return;
+    const btn = document.querySelector('[onclick="exportPDF()"]');
+    btn.disabled = true; btn.textContent = '⏳ 產生中...';
+    try {
+      const res = await fetch('/download-pdf', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(resultData)
+      });
+      if (!res.ok) { const e = await res.json(); alert('錯誤：' + e.error); return; }
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (resultData.title || '影片摘要').slice(0, 40) + '_摘要.pdf';
+      a.click();
+    } catch (e) { alert('下載失敗：' + e.message); }
+    finally { btn.disabled = false; btn.textContent = '🖨️ 匯出 PDF'; }
+  }
+
+  function copyMarkdown() {
+    if (!resultData) return;
+    const a = resultData.analysis || {};
+    const lines = [
+      `# ${resultData.title || '影片摘要'}`,
+      `> 發布時間：${resultData.upload_date || '—'} ｜ 處理時間：${resultData.processing_time} ｜ 語言：${resultData.detected_language || '—'}`,
+      '',
+      '## 影片主題',
+      a.topic || '—',
+      '',
+      '## 重點摘要',
+      a.summary || '—',
+      '',
+      '## 關鍵資訊',
+      ...(a.key_info || []).map(i => `- ${i}`),
+      '',
+      '## 結論與行動建議',
+      ...(a.conclusion || []).map(i => `- ${i}`),
+      '',
+      '## 完整逐字稿',
+      '```',
+      resultData.transcript || '—',
+      '```',
+    ];
+    navigator.clipboard.writeText(lines.join('\n')).then(() => {
+      const btn = document.querySelector('[onclick="copyMarkdown()"]');
+      const orig = btn.textContent;
+      btn.textContent = '✅ 已複製！';
+      setTimeout(() => btn.textContent = orig, 2000);
+    });
+  }
+
+  // 播放清單 / RSS 匯入
+  async function expandImport() {
+    const url = document.getElementById('import-url').value.trim();
+    const limit = document.getElementById('rss-limit').value;
+    const errBox = document.getElementById('import-error');
+    const preview = document.getElementById('import-preview');
+    const btn = document.getElementById('expand-btn');
+    if (!url) return;
+
+    errBox.style.display = 'none';
+    preview.style.display = 'none';
+    btn.disabled = true; btn.textContent = '⏳ 展開中...';
+
+    try {
+      const isRSS = !url.includes('youtube.com') && !url.includes('youtu.be');
+      const endpoint = isRSS ? '/expand-rss' : '/expand-playlist';
+      const body = isRSS ? { url, limit: parseInt(limit) } : { url };
+      const res = await fetch(endpoint, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (data.error) { errBox.textContent = '❌ ' + data.error; errBox.style.display = 'block'; return; }
+
+      const list = document.getElementById('import-list');
+      list.innerHTML = '';
+      document.getElementById('import-count').textContent = data.items.length;
+      data.items.forEach((item, i) => {
+        const div = document.createElement('div');
+        div.className = 'import-item';
+        div.innerHTML = `
+          <input type="checkbox" id="imp-${i}" checked value="${item.url}">
+          <label for="imp-${i}">${item.title || item.url}</label>
+          ${item.date ? `<small>${item.date}</small>` : ''}`;
+        list.appendChild(div);
+      });
+      preview.style.display = 'block';
+    } catch(e) {
+      errBox.textContent = '❌ ' + e.message; errBox.style.display = 'block';
+    } finally {
+      btn.disabled = false; btn.textContent = '展開';
+    }
+  }
+
+  function toggleSelectAll() {
+    const boxes = document.querySelectorAll('#import-list input[type=checkbox]');
+    const allChecked = [...boxes].every(b => b.checked);
+    boxes.forEach(b => b.checked = !allChecked);
+  }
+
+  function addImportToBatch() {
+    const checked = [...document.querySelectorAll('#import-list input[type=checkbox]:checked')];
+    if (!checked.length) { alert('請至少勾選一個項目'); return; }
+    const urls = checked.map(b => b.value).join('\n');
+    const textarea = document.getElementById('batch-urls');
+    textarea.value = textarea.value.trim() ? textarea.value.trim() + '\n' + urls : urls;
+    // 切換到批次模式
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === 'batch'));
+    document.querySelectorAll('.mode-panel').forEach(p => p.classList.toggle('active', p.id === 'mode-batch'));
+    currentMode = 'batch';
+    updateSubmitState();
+    document.getElementById('mode-batch').scrollIntoView({ behavior:'smooth' });
+  }
+
+  // 瀏覽器通知
+  function requestNotificationPermission() {
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+  }
+
+  function sendNotification(title) {
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification('影片處理完成 🎉', { body: title, icon: '/static/favicon.svg' });
+    }
+  }
+
+  // 自訂提示詞
+  async function loadSavedPrompts() {
+    const prompts = await fetch('/prompts').then(r => r.json());
+    const sel = document.getElementById('saved-prompts');
+    sel.innerHTML = '<option value="">── 載入已儲存的提示詞 ──</option>';
+    prompts.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id; opt.textContent = p.name; opt.dataset.prompt = p.prompt;
+      sel.appendChild(opt);
+    });
+  }
+
+  function applyPrompt() {
+    const sel = document.getElementById('saved-prompts');
+    const opt = sel.selectedOptions[0];
+    if (opt && opt.dataset.prompt) document.getElementById('custom-prompt').value = opt.dataset.prompt;
+  }
+
+  async function savePrompt() {
+    const prompt = document.getElementById('custom-prompt').value.trim();
+    if (!prompt) { alert('請先輸入提示詞'); return; }
+    const name = window.prompt('為這個提示詞命名：');
+    if (!name) return;
+    await fetch('/prompts', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, prompt}) });
+    loadSavedPrompts();
+  }
+
+  async function deletePrompt() {
+    const sel = document.getElementById('saved-prompts');
+    const id = sel.value;
+    if (!id) { alert('請先選擇要刪除的提示詞'); return; }
+    if (!confirm('確定刪除這個提示詞？')) return;
+    await fetch(`/prompts/${id}`, { method:'DELETE' });
+    loadSavedPrompts();
+  }
+
+  loadSavedPrompts();
+
+  // SRT 下載
+  async function downloadSRT() {
+    if (!resultData || !resultData.transcript_timestamped) return;
+    const btn = document.getElementById('dl-srt-btn');
+    btn.disabled = true; btn.textContent = '⏳ 產生中...';
+    try {
+      const res = await fetch('/download-srt', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(resultData) });
+      if (!res.ok) { const e = await res.json(); alert('錯誤：' + e.error); return; }
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (resultData.title || '字幕').slice(0,40) + '.srt';
+      a.click();
+    } catch(e) { alert('下載失敗：' + e.message); }
+    finally { btn.disabled = false; btn.textContent = '📝 下載 .srt 字幕'; }
+  }
+
+  // 歷史紀錄
+  const historyToggle = document.getElementById('history-toggle');
+  const historyBody = document.getElementById('history-body');
+  let historyOpen = false;
+  let historySearchTimer = null;
+
+  historyToggle.addEventListener('click', () => {
+    historyOpen = !historyOpen;
+    historyToggle.classList.toggle('open', historyOpen);
+    historyBody.style.display = historyOpen ? 'block' : 'none';
+    if (historyOpen) loadHistoryList();
+  });
+
+  function searchHistory(q) {
+    clearTimeout(historySearchTimer);
+    historySearchTimer = setTimeout(() => loadHistoryList(q), 300);
+  }
+
+  async function loadHistoryList(q = '') {
+    const list = document.getElementById('history-list');
+    list.innerHTML = '';
+    const url = q ? `/history?q=${encodeURIComponent(q)}` : '/history';
+    const data = await fetch(url).then(r => r.json());
+    if (!data.length) { list.innerHTML = '<div id="history-empty">尚無紀錄</div>'; return; }
+    data.forEach(h => {
+      const tagsHtml = (h.tags || []).map(t => `<span class="tag">${t} <span class="tag-del" data-id="${h.id}" data-tag="${t}">✕</span></span>`).join('');
+      const el = document.createElement('div');
+      el.className = 'history-item'; el.style.flexDirection = 'column'; el.style.alignItems = 'flex-start';
+      el.innerHTML = `
+        <div style="display:flex;width:100%;align-items:center;gap:0.75rem">
+          <div class="history-item-info" style="cursor:pointer">
+            <div class="history-item-title">${h.title || h.youtube_url || '未知'}</div>
+            <div class="history-item-meta">${(h.saved_at||'').replace('T',' ')} ｜ ${h.processing_time||''} ｜ ${h.topic||''}</div>
+          </div>
+          <button class="history-item-del" data-id="${h.id}">✕</button>
+        </div>
+        <div style="width:100%;margin-top:0.35rem">
+          <div class="tag-area">${tagsHtml}</div>
+          <div class="tag-input-wrap">
+            <input type="text" placeholder="新增標籤..." data-id="${h.id}" onkeydown="if(event.key==='Enter')addTag(this)">
+            <button onclick="addTag(this.previousElementSibling)">+</button>
+          </div>
+          <div class="tag-preset">常用：
+            <span onclick="quickTag('${h.id}','工作')">工作</span>
+            <span onclick="quickTag('${h.id}','學習')">學習</span>
+            <span onclick="quickTag('${h.id}','娛樂')">娛樂</span>
+            <span onclick="quickTag('${h.id}','重要')">重要</span>
+          </div>
+        </div>`;
+      el.querySelector('.history-item-info').addEventListener('click', () => loadHistoryEntry(h.id));
+      el.querySelector('.history-item-del').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await fetch(`/history/${h.id}`, { method:'DELETE' });
+        loadHistoryList(document.getElementById('history-search').value);
+      });
+      el.querySelectorAll('.tag-del').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const entryId = btn.dataset.id; const tag = btn.dataset.tag;
+          const curr = [...el.querySelectorAll('.tag')].map(t => t.textContent.replace('✕','').trim()).filter(t => t !== tag);
+          await fetch(`/history/${entryId}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({tags: curr}) });
+          loadHistoryList(document.getElementById('history-search').value);
+        });
+      });
+      list.appendChild(el);
+    });
+  }
+
+  async function addTag(input) {
+    const tag = input.value.trim(); const id = input.dataset.id;
+    if (!tag) return;
+    const entry = await fetch(`/history/${id}`).then(r => r.json());
+    const tags = [...new Set([...(entry.tags || []), tag])];
+    await fetch(`/history/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({tags}) });
+    input.value = '';
+    loadHistoryList(document.getElementById('history-search').value);
+  }
+
+  async function quickTag(id, tag) {
+    const entry = await fetch(`/history/${id}`).then(r => r.json());
+    const tags = [...new Set([...(entry.tags || []), tag])];
+    await fetch(`/history/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({tags}) });
+    loadHistoryList(document.getElementById('history-search').value);
+  }
+
+  async function loadHistoryEntry(id) {
+    const data = await fetch(`/history/${id}`).then(r => r.json());
+    resultData = data;
+    renderResults(data);
+    document.getElementById('results-section').style.display = 'block';
+    document.getElementById('results-section').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function showError(msg) {
+    const box = document.getElementById('error-box');
+    box.textContent = '❌ ' + msg;
+    box.style.display = 'block';
+  }
+</script>
+</body>
+</html>
